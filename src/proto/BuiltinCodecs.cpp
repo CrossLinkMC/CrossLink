@@ -18,6 +18,8 @@ void registerBuiltinCodecs(PacketCodecs& codecs) {
     SetLocalPlayerAsInitializedPacket::registerIn(codecs);
     ClientCacheStatusPacket::registerIn(codecs);
     SetPlayerGameTypePacket::registerIn(codecs);
+    SetDefaultGameTypePacket::registerIn(codecs);
+    UpdatePlayerGameTypePacket::registerIn(codecs);
     SetPlayerInventoryOptionsPacket::registerIn(codecs);
     LevelChunkPacket::registerIn(codecs);
     SubChunkPacket::registerIn(codecs);

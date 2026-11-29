@@ -287,7 +287,11 @@ Result<> GatewaySession::sendToClient(ByteSpan packet, bool immediate) {
     }
     if (!client || !client->connected()) return std::unexpected(Error{"the client is not connected"});
     const auto header = proto::readPacketHeader(packet);
-    if (header && (header->id == proto::PacketId::SetPlayerGameType
+    if (header && (header->id == proto::PacketId::ContainerOpen
+                   || header->id == proto::PacketId::ContainerClose
+                   || header->id == proto::PacketId::SetPlayerGameType
+                   || header->id == proto::PacketId::SetDefaultGameType
+                   || header->id == proto::PacketId::UpdatePlayerGameType
                    || header->id == proto::PacketId::SetPlayerInventoryOptions
                    || header->id == proto::PacketId::UpdateAbilities
                    || header->id == proto::PacketId::UpdateAdventureSettings)) {

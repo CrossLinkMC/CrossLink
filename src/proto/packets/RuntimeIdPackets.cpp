@@ -122,6 +122,13 @@ Result<std::uint64_t> RuntimeIdPacket::runtimeId() {
     return mRuntimeId;
 }
 
+Result<bool> RuntimeIdPacket::isInventoryOpen() const {
+    if (id() != PacketId::Interact) return false;
+    const auto packet = bridge::decode<bp::InteractPacket>(payload());
+    if (!packet) return std::unexpected(packet.error());
+    return packet->action == bp::InteractPacket::Action::OpenInventory;
+}
+
 bool RuntimeIdPacket::setRuntimeId(std::uint64_t runtimeId) {
     const auto* accessor = accessorFor(id());
     if (accessor == nullptr) return false;

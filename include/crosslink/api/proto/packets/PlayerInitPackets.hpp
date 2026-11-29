@@ -7,6 +7,8 @@
 
 namespace crosslink::proto {
 
+[[nodiscard]] CROSSLINK_API Result<std::uint64_t> playerAuthInputTick(Packet const& packet);
+
 /// Tells a backend that the client finished spawning. A handoff replays it for
 /// every backend it attaches, using that backend's own runtime id.
 class CROSSLINK_API SetLocalPlayerAsInitializedPacket final
@@ -69,6 +71,49 @@ protected:
 
 private:
     GameType mGameType{GameType::Undefined};
+};
+
+class CROSSLINK_API SetDefaultGameTypePacket final
+: public TypedPacket<SetDefaultGameTypePacket, PacketId::SetDefaultGameType> {
+public:
+    static constexpr std::string_view staticName = "SetDefaultGameTypePacket";
+
+    using TypedPacket::TypedPacket;
+
+    explicit SetDefaultGameTypePacket(GameType gameType);
+
+    [[nodiscard]] GameType gameType() const;
+
+protected:
+    Result<> decodeImpl() override;
+    Result<> encodeImpl() override;
+
+private:
+    GameType mGameType{GameType::Undefined};
+};
+
+class CROSSLINK_API UpdatePlayerGameTypePacket final
+: public TypedPacket<UpdatePlayerGameTypePacket, PacketId::UpdatePlayerGameType> {
+public:
+    static constexpr std::string_view staticName = "UpdatePlayerGameTypePacket";
+
+    using TypedPacket::TypedPacket;
+
+    UpdatePlayerGameTypePacket(GameType gameType, std::int64_t uniqueId, std::uint64_t tick);
+
+    [[nodiscard]] GameType gameType() const;
+    [[nodiscard]] std::int64_t uniqueId() const;
+    [[nodiscard]] std::uint64_t tick() const;
+    void setGameType(GameType gameType);
+
+protected:
+    Result<> decodeImpl() override;
+    Result<> encodeImpl() override;
+
+private:
+    GameType mGameType{GameType::Undefined};
+    std::int64_t mUniqueId{};
+    std::uint64_t mTick{};
 };
 
 /// Inventory tab and layout selection. Sub servers routinely disagree about it,

@@ -19,6 +19,13 @@ Enum intToEnum(std::int32_t value) noexcept {
 
 } // namespace
 
+Result<std::uint64_t> playerAuthInputTick(Packet const& packet) {
+    if (packet.id() != PacketId::PlayerAuthInput) return std::unexpected(Error{"packet is not PlayerAuthInput"});
+    auto input = bridge::decode<bp::PlayerAuthInputPacket>(packet.payload());
+    if (!input) return std::unexpected(input.error());
+    return static_cast<std::uint64_t>(input->client_tick);
+}
+
 // ---- SetLocalPlayerAsInitialized --------------------------------------
 
 SetLocalPlayerAsInitializedPacket::SetLocalPlayerAsInitializedPacket(std::uint64_t runtimeId) : mRuntimeId(runtimeId) {}
@@ -90,6 +97,56 @@ Result<> SetPlayerGameTypePacket::decodeImpl() {
 Result<> SetPlayerGameTypePacket::encodeImpl() {
     bp::SetPlayerGameTypePacket packet;
     packet.player_game_type = bridge::toWire(mGameType);
+    setSerialized(bridge::serialize(header(), packet), bridge::serializedHeaderSize(header()));
+    return {};
+}
+
+SetDefaultGameTypePacket::SetDefaultGameTypePacket(GameType gameType) : mGameType(gameType) {}
+
+GameType SetDefaultGameTypePacket::gameType() const { return mGameType; }
+
+Result<> SetDefaultGameTypePacket::decodeImpl() {
+    auto packet = bridge::decode<bp::SetDefaultGameTypePacket>(payload());
+    if (!packet) return std::unexpected(packet.error());
+    mGameType = bridge::fromWire(packet->default_game_type);
+    return {};
+}
+
+Result<> SetDefaultGameTypePacket::encodeImpl() {
+    bp::SetDefaultGameTypePacket packet;
+    packet.default_game_type = bridge::toWire(mGameType);
+    setSerialized(bridge::serialize(header(), packet), bridge::serializedHeaderSize(header()));
+    return {};
+}
+
+UpdatePlayerGameTypePacket::UpdatePlayerGameTypePacket(GameType gameType, std::int64_t uniqueId, std::uint64_t tick)
+: mGameType(gameType), mUniqueId(uniqueId), mTick(tick) {}
+
+GameType UpdatePlayerGameTypePacket::gameType() const { return mGameType; }
+
+std::int64_t UpdatePlayerGameTypePacket::uniqueId() const { return mUniqueId; }
+
+std::uint64_t UpdatePlayerGameTypePacket::tick() const { return mTick; }
+
+void UpdatePlayerGameTypePacket::setGameType(GameType gameType) {
+    mGameType = gameType;
+    markDirty();
+}
+
+Result<> UpdatePlayerGameTypePacket::decodeImpl() {
+    auto packet = bridge::decode<bp::UpdatePlayerGameTypePacket>(payload());
+    if (!packet) return std::unexpected(packet.error());
+    mGameType = bridge::fromWire(packet->player_game_type);
+    mUniqueId = packet->target_player;
+    mTick = packet->tick;
+    return {};
+}
+
+Result<> UpdatePlayerGameTypePacket::encodeImpl() {
+    bp::UpdatePlayerGameTypePacket packet;
+    packet.player_game_type = bridge::toWire(mGameType);
+    packet.target_player = bp::ActorUniqueID{mUniqueId};
+    packet.tick = bp::PlayerInputTick{mTick};
     setSerialized(bridge::serialize(header(), packet), bridge::serializedHeaderSize(header()));
     return {};
 }

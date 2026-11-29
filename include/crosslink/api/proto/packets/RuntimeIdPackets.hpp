@@ -36,6 +36,7 @@ public:
     [[nodiscard]] static bool                        covers(PacketId id);
 
     [[nodiscard]] Result<std::uint64_t> runtimeId();
+    [[nodiscard]] Result<bool> isInventoryOpen() const;
     /// Rewrites the runtime id in place. Returns false when this packet does not
     /// carry one, or when it already had the requested value.
     [[nodiscard]] bool setRuntimeId(std::uint64_t runtimeId);
