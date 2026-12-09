@@ -3,6 +3,7 @@
 #include "crosslink/api/plugin/PluginManagerRegistry.hpp"
 #include "net/nethernet/NetherNetTransport.hpp"
 #include "proto/BuiltinCodecs.hpp"
+#include "proto/PacketDiagnostics.hpp"
 
 #include <format>
 
@@ -22,7 +23,6 @@ Result<> Application::registerServers() {
         ServerInfo info;
         info.id = ServerId{entry.id};
         info.gameEndpoint = Endpoint{entry.gameHost, entry.gamePort};
-        info.agentEndpoint = Endpoint{entry.agentHost, entry.agentPort};
         info.isLobby = entry.id == config.lobby;
         if (auto added = registry.add(std::move(info)); !added) return added;
     }
@@ -147,6 +147,7 @@ void Application::stop() noexcept {
         gateway().logger().error("plugin shutdown reported: {}", unloaded.error().message);
     }
     if (mControl) mControl->stop();
+    proto::diagnostics::flush();
 
     gateway().logger().info("CrossLink stopped");
 }

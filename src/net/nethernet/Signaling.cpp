@@ -645,9 +645,10 @@ struct BoundListener {
     hints.ai_protocol = IPPROTO_TCP;
     hints.ai_flags    = AI_PASSIVE;
 
+    const std::string node = host.empty() ? std::string{"::"} : unbracket(host);
     const std::string service = std::format("{}", port);
     addrinfo*         results = nullptr;
-    if (::getaddrinfo(host.empty() ? nullptr : host.c_str(), service.c_str(), &hints, &results) != 0
+    if (::getaddrinfo(node.c_str(), service.c_str(), &hints, &results) != 0
         || results == nullptr) {
         return std::unexpected(Error{std::format("cannot resolve the signaling host '{}'", host)});
     }
@@ -659,6 +660,14 @@ struct BoundListener {
         if (!socket.valid()) {
             lastError = socketError();
             continue;
+        }
+        if (cursor->ai_family == AF_INET6) {
+            const DWORD ipv6Only = 0;
+            if (::setsockopt(socket.get(), IPPROTO_IPV6, IPV6_V6ONLY,
+                             reinterpret_cast<char const*>(&ipv6Only), sizeof(ipv6Only)) != 0) {
+                lastError = socketError();
+                continue;
+            }
         }
         // No SO_REUSEADDR: on Windows it would let a second gateway share the
         // game port silently instead of failing loudly.
@@ -1025,9 +1034,8 @@ Result<> SignalingServer::Impl::start() {
     state->acceptThread   = std::thread([shared = state] { acceptLoop(shared); });
 
     log().info(
-        "nethernet signaling listening on {}:{} ({})",
-        state->host.empty() ? std::string{"*"} : state->host,
-        bound->port,
+        "nethernet signaling listening on {} ({})",
+        authority(state->host.empty() ? std::string{"::"} : state->host, bound->port),
         state->tlsContext ? "TLS and plain HTTP" : "plain HTTP"
     );
     return {};

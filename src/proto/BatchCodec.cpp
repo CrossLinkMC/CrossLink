@@ -19,6 +19,7 @@ namespace crosslink::proto {
 namespace {
 
 constexpr std::size_t kMaxVarIntBytes = 5;
+constexpr std::size_t kMaxBatchBytes = 16u * 1024u * 1024u;
 
 [[nodiscard]] unsigned char byteValue(std::byte value) noexcept { return static_cast<unsigned char>(value); }
 
@@ -35,6 +36,7 @@ void appendVarInt(Bytes& out, std::uint32_t value) {
     for (std::size_t index = 0; index < kMaxVarIntBytes; ++index) {
         if (offset >= data.size()) return std::unexpected(Error{"a batch ended inside a packet length"});
         const auto byte = byteValue(data[offset++]);
+        if (index == 4 && (byte & 0xF0U) != 0) return std::unexpected(Error{"a batch packet length overflows uint32"});
         value |= static_cast<std::uint32_t>(byte & 0x7FU) << (7U * index);
         if ((byte & 0x80U) == 0) return value;
     }
@@ -82,6 +84,10 @@ void appendVarInt(Bytes& out, std::uint32_t value) {
             return std::unexpected(Error{"a batch is not valid deflate data"});
         }
         const auto produced = chunk.size() - stream.avail_out;
+        if (produced > kMaxBatchBytes - out.size()) {
+            inflateEnd(&stream);
+            return std::unexpected(Error{"decompressed batch exceeds 16 MiB"});
+        }
         out.insert(out.end(), chunk.begin(), chunk.begin() + static_cast<std::ptrdiff_t>(produced));
         if (status == Z_BUF_ERROR && produced == 0) break;
     } while (status != Z_STREAM_END);
@@ -104,6 +110,7 @@ void appendVarInt(Bytes& out, std::uint32_t value) {
     if (!snappy::GetUncompressedLength(reinterpret_cast<const char*>(input.data()), input.size(), &length)) {
         return std::unexpected(Error{"a batch is not valid snappy data"});
     }
+    if (length > kMaxBatchBytes) return std::unexpected(Error{"decompressed batch exceeds 16 MiB"});
     Bytes out(length);
     if (!snappy::RawUncompress(
             reinterpret_cast<const char*>(input.data()),
@@ -351,6 +358,7 @@ Result<Bytes> BatchCodec::encode(std::span<const ByteSpan> packets) {
 }
 
 Result<> BatchCodec::decode(ByteSpan batch, std::function<void(Bytes&)> const& sink) {
+    if (batch.size() > kMaxBatchBytes) return std::unexpected(Error{"encoded batch exceeds 16 MiB"});
     Bytes opened;
     if (mCipher) {
         auto clear = mCipher->open(batch);
@@ -372,7 +380,7 @@ Result<> BatchCodec::decode(ByteSpan batch, std::function<void(Bytes&)> const& s
                 clear.error().message,
                 batch.size(),
                 hexPreview(batch),
-                looksLikePlaintextBatch(batch) ? "YES" : "no"
+                "not accepted"
             );
             return std::unexpected(clear.error());
         }

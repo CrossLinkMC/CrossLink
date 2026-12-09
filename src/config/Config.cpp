@@ -157,8 +157,6 @@ Result<GatewayConfig> fromJson(Json const& json) {
             server.id = read<std::string>(entry, "id", server.id);
             server.gameHost = read<std::string>(entry, "gameHost", server.gameHost);
             server.gamePort = read<std::uint16_t>(entry, "gamePort", server.gamePort);
-            server.agentHost = read<std::string>(entry, "agentHost", server.agentHost);
-            server.agentPort = read<std::uint16_t>(entry, "agentPort", server.agentPort);
             config.servers.push_back(std::move(server));
         }
     }
@@ -217,8 +215,6 @@ Json toJson(GatewayConfig const& config) {
         entry["id"] = server.id;
         entry["gameHost"] = server.gameHost;
         entry["gamePort"] = server.gamePort;
-        entry["agentHost"] = server.agentHost;
-        entry["agentPort"] = server.agentPort;
         servers.push_back(std::move(entry));
     }
     json["servers"] = std::move(servers);

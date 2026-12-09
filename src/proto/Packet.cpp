@@ -1,6 +1,7 @@
 #include "crosslink/api/proto/Packet.hpp"
 
 #include "proto/EndstoneBridge.hpp"
+#include "proto/PacketDiagnostics.hpp"
 
 #include <magic_enum/magic_enum.hpp>
 
@@ -57,9 +58,9 @@ Bytes& Packet::mutableBytes() noexcept {
 
 void Packet::replaceBytes(Bytes bytes) {
     const auto header = readPacketHeader(bytes);
-    if (header) {
+    if (header && header->id == mHeader.id) {
         mHeader = *header;
-        mHeaderSize = bridge::serializedHeaderSize(*header);
+        mHeaderSize = diagnostics::inspect(bytes)->headerBytes;
     }
     mBytes = std::move(bytes);
     mDecoded = false;
@@ -68,23 +69,43 @@ void Packet::replaceBytes(Bytes bytes) {
 
 Result<> Packet::decode() {
     if (mDecoded) return {};
-    auto result = decodeImpl();
-    if (!result) return result;
+    const auto header = diagnostics::inspect(mBytes);
+    if (!header || header->header != mHeader) {
+        const auto reason = header ? std::string{"serialized header contradicts the packet type"} : header.error().message;
+        diagnostics::report("packet-decode-header", reason, mBytes);
+        return std::unexpected(Error{reason});
+    }
+    mHeaderSize = header->headerBytes;
+    auto result = diagnostics::validatePayload(id(), payload());
+    if (result) {
+        try { result = decodeImpl(); }
+        catch (std::exception const& error) { result = std::unexpected(Error{error.what()}); }
+    }
+    if (!result) {
+        diagnostics::report("packet-decode", result.error().message, mBytes);
+        return result;
+    }
     mDecoded = true;
     return {};
 }
 
 Result<> Packet::encode() {
-    if (!mDirty) {
-        if (mBytes.empty()) {
-            auto result = encodeImpl();
-            if (!result) return result;
+    if (mDirty || mBytes.empty()) {
+        Result<> result;
+        try { result = encodeImpl(); }
+        catch (std::exception const& error) { result = std::unexpected(Error{error.what()}); }
+        if (!result) {
+            diagnostics::report("packet-encode", result.error().message, mBytes);
+            return result;
         }
-        return {};
+        mDirty = false;
     }
-    auto result = encodeImpl();
-    if (!result) return result;
-    mDirty = false;
+    const auto inspected = diagnostics::inspect(mBytes);
+    if (!inspected || inspected->header != mHeader) {
+        const auto reason = inspected ? std::string{"serialized header contradicts the packet type"} : inspected.error().message;
+        diagnostics::report("packet-encode-header", reason, mBytes);
+        return std::unexpected(Error{reason});
+    }
     return {};
 }
 
@@ -147,8 +168,20 @@ bool PacketCodecs::hasCodec(PacketId id) const {
 
 Result<PacketPtr> PacketCodecs::wrap(Bytes bytes) const {
     const auto header = readPacketHeader(bytes);
-    if (!header) return std::unexpected(header.error());
+    if (!header) {
+        diagnostics::report("packet-wrap", header.error().message, bytes);
+        return std::unexpected(header.error());
+    }
 
+    const auto inspected = diagnostics::inspect(bytes);
+    if (!inspected->canonical) {
+        const auto original = bytes;
+        Bytes normalized;
+        writePacketHeader(normalized, *header);
+        normalized.insert(normalized.end(), bytes.begin() + static_cast<std::ptrdiff_t>(inspected->headerBytes), bytes.end());
+        diagnostics::report("header-normalized", "non-minimal header normalized before codec wrapping", original, normalized);
+        bytes = std::move(normalized);
+    }
     const auto headerSize = bridge::serializedHeaderSize(*header);
     std::lock_guard lock{mImpl->mutex};
     const auto found = mImpl->factories.find(packetIdValue(header->id));

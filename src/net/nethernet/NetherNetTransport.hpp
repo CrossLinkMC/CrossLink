@@ -35,11 +35,13 @@ public:
     void                   close() noexcept override;
 
     [[nodiscard]] std::shared_ptr<NetherNetSession> session() const noexcept { return mSession; }
+    [[nodiscard]] std::string_view diagnosticId() const noexcept { return mDiagnosticId; }
 
     void startDial(std::function<void()> dial);
 
 private:
     std::string                      mLabel;
+    std::string                      mDiagnosticId;
     std::shared_ptr<NetherNetSession> mSession;
     std::thread                      mDial;
 };

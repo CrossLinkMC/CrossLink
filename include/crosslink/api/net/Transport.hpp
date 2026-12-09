@@ -74,7 +74,7 @@ struct ConnectionHooks {
 };
 
 struct ListenerConfig {
-    std::string   host{"0.0.0.0"};
+    std::string   host{"::"};
     std::uint16_t port{19132};
     std::uint32_t maxConnections{1024};
     std::string   motd;

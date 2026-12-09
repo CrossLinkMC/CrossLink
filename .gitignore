@@ -3,6 +3,7 @@ build/
 bin/
 compile_commands.json
 plugins/
+logs/
 
 # Local secrets: the control token and the NetherNet identity private key.
 config/crosslink.json

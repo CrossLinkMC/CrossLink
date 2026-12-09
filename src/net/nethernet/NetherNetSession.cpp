@@ -2,6 +2,7 @@
 
 #include "crosslink/api/Logger.hpp"
 #include "net/nethernet/Sdp.hpp"
+#include "proto/PacketDiagnostics.hpp"
 
 #include <rtc/datachannel.hpp>
 #include <rtc/description.hpp>
@@ -336,6 +337,7 @@ void NetherNetSession::onChannelMessage(bool reliable, std::vector<std::byte> me
         );
     }
     if (message.size() <= 1) {
+        proto::diagnostics::report("fragment-invalid", "a NetherNet message carried no payload", message, {}, "nethernet", "receive", true);
         fail("a NetherNet message carried no payload");
         return;
     }
@@ -376,6 +378,7 @@ void NetherNetSession::onChannelMessage(bool reliable, std::vector<std::byte> me
     }
 
     if (!failure.empty()) {
+        proto::diagnostics::report("fragment-invalid", failure, message, {}, "nethernet", "receive", true);
         fail(std::move(failure));
         return;
     }
@@ -393,10 +396,12 @@ void NetherNetSession::deliver(Bytes batch) {
         }
     }
     if (!failure.empty()) {
+        proto::diagnostics::report("batch-invalid", failure, batch, {}, "nethernet", "receive", true);
         fail(std::move(failure));
         return;
     }
     for (auto& packet : packets) {
+        if (closed()) break;
         if (mHooks.onPacket) mHooks.onPacket(packet);
     }
 }
@@ -428,7 +433,10 @@ Result<> NetherNetSession::send(ByteSpan packet, bool immediate) {
 
     const auto segment = mConfig.maxSegmentBytes > 1 ? mConfig.maxSegmentBytes - 1 : 1;
     if (batch.size() > 255 * segment) {
-        return std::unexpected(Error{"a packet is too large to fragment"});
+        proto::diagnostics::report("send-fragment-limit", "packet exceeds fragment capacity; session closed to preserve cipher state",
+                                   packet, {}, "nethernet", "send");
+        fail("outbound packet exceeded fragment capacity");
+        return std::unexpected(Error{"a packet is too large to fragment; session closed"});
     }
 
     auto fragments = batch.empty() ? 1u : static_cast<unsigned>((batch.size() - 1) / segment + 1);
@@ -446,7 +454,10 @@ Result<> NetherNetSession::send(ByteSpan packet, bool immediate) {
             // false means buffered, not refused.
             channel->send(fragment.data(), fragment.size());
         } catch (std::exception const& error) {
-            return std::unexpected(Error{std::format("cannot send a fragment: {}", error.what())});
+            const auto reason = std::format("cannot send a fragment: {}", error.what());
+            proto::diagnostics::report("send-fragment-failed", reason, packet, {}, "nethernet", "send");
+            fail(reason);
+            return std::unexpected(Error{reason});
         }
     }
     return {};

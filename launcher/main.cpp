@@ -1,10 +1,13 @@
 #include "app/Application.hpp"
+#include "proto/PacketDiagnostics.hpp"
 
 #include <atomic>
 #include <chrono>
 #include <csignal>
 #include <cstdio>
 #include <iostream>
+#include <fstream>
+#include <filesystem>
 #include <string>
 #include <string_view>
 #include <thread>
@@ -42,6 +45,7 @@ void printUsage(std::string_view program) {
               << "Options:\n"
               << "  -c, --config <path>   configuration file (default: config/crosslink.json)\n"
               << "      --dump-config     write a default configuration to the path and exit\n"
+              << "      --replay-packet <path>  validate captured packet offline; no network traffic\n"
               << "  -v, --version         print version information and exit\n"
               << "  -h, --help            print this help and exit\n\n"
               << "The gateway itself only routes protocol packets between one lobby server and N\n"
@@ -61,6 +65,7 @@ int main(int argc, char** argv) {
 
     std::string configPath = "config/crosslink.json";
     bool dumpConfig = false;
+    std::string replayPath;
 
     for (int index = 1; index < argc; ++index) {
         const std::string_view argument{argv[index]};
@@ -72,6 +77,14 @@ int main(int argc, char** argv) {
             std::cout << "CrossLink " << CROSSLINK_VERSION << " (plugin API " << CROSSLINK_PLUGIN_API_VERSION
                       << ", protocol " << CROSSLINK_PROTOCOL_VERSION << ", game " << CROSSLINK_GAME_VERSION << ")\n";
             return 0;
+        }
+        if (argument == "--replay-packet") {
+            if (index + 1 >= argc) {
+                std::cerr << "--replay-packet needs a path\n";
+                return 64;
+            }
+            replayPath = argv[++index];
+            continue;
         }
         if (argument == "--dump-config") {
             dumpConfig = true;
@@ -91,6 +104,33 @@ int main(int argc, char** argv) {
             return 64;
         }
         configPath = argument;
+    }
+
+    if (!replayPath.empty()) {
+        std::error_code error;
+        const auto size = std::filesystem::file_size(replayPath, error);
+        if (error || size > 8u * 1024u * 1024u) {
+            std::cerr << "cannot read packet or file exceeds 8 MiB\n";
+            return 65;
+        }
+        crosslink::Bytes packet(static_cast<std::size_t>(size));
+        std::ifstream input{replayPath, std::ios::binary};
+        if (!input || !input.read(reinterpret_cast<char*>(packet.data()), static_cast<std::streamsize>(packet.size()))) {
+            std::cerr << "cannot read captured packet\n";
+            return 65;
+        }
+        const auto checked = crosslink::proto::diagnostics::prepare(packet, "offline-replay", "file");
+        crosslink::proto::diagnostics::flush();
+        if (!checked) {
+            std::cerr << "INVALID: " << checked.error().message << '\n';
+            return 65;
+        }
+        const auto header = crosslink::proto::diagnostics::inspect(packet);
+        std::cout << (crosslink::proto::diagnostics::hasPayloadValidator(header->header.id)
+                          ? "VALID under implemented structural checks: packet id "
+                          : "HEADER VALID; payload not covered by a structural validator: packet id ")
+                  << crosslink::proto::packetIdValue(header->header.id) << ", " << packet.size() << " bytes\n";
+        return 0;
     }
 
     if (dumpConfig) {

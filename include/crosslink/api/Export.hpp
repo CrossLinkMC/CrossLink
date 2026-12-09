@@ -29,4 +29,4 @@
 
 // Bumped whenever the plugin-facing ABI changes. A plugin whose
 // CROSSLINK_PLUGIN_API_VERSION differs from the host's is refused at load time.
-#define CROSSLINK_PLUGIN_API_VERSION 1u
+#define CROSSLINK_PLUGIN_API_VERSION 2u

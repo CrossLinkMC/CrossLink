@@ -2,7 +2,9 @@
 
 #include "crosslink/api/Logger.hpp"
 #include "proto/Jose.hpp"
+#include "proto/PacketDiagnostics.hpp"
 
+#include <atomic>
 #include <format>
 #include <utility>
 
@@ -24,7 +26,14 @@ using ConnectionSlot = std::shared_ptr<std::weak_ptr<NetherNetConnection>>;
     };
     forwarded.onPacket = [slot, hooks](Bytes& packet) {
         const auto connection = slot->lock();
-        if (connection && hooks->onPacket) hooks->onPacket(connection, packet);
+        if (!connection) return;
+        if (auto checked = proto::diagnostics::prepare(packet, connection->diagnosticId(), "receive"); !checked) {
+            logger("packet-diagnostics").warn("rejected inbound packet on '{}': {}", connection->label(), checked.error().message);
+            connection->close();
+            return;
+        }
+        proto::diagnostics::remember(packet, connection->diagnosticId(), "receive");
+        if (hooks->onPacket) hooks->onPacket(connection, packet);
     };
     forwarded.onClosed = [slot, hooks](std::string reason) {
         const auto connection = slot->lock();
@@ -48,7 +57,10 @@ using ConnectionSlot = std::shared_ptr<std::weak_ptr<NetherNetConnection>>;
 // ---- NetherNetConnection ----------------------------------------------
 
 NetherNetConnection::NetherNetConnection(std::string label, std::shared_ptr<NetherNetSession> session)
-: mLabel(std::move(label)), mSession(std::move(session)) {}
+: mLabel(std::move(label)), mSession(std::move(session)) {
+    static std::atomic_uint64_t nextId{1};
+    mDiagnosticId = std::format("{}#{}", mLabel, nextId.fetch_add(1));
+}
 
 NetherNetConnection::~NetherNetConnection() {
     if (mSession) mSession->close();
@@ -65,7 +77,10 @@ Endpoint NetherNetConnection::remote() const noexcept { return mSession ? mSessi
 
 Result<> NetherNetConnection::send(ByteSpan packet, bool immediate) {
     if (!mSession) return std::unexpected(Error{std::format("'{}' has no session", mLabel)});
-    return mSession->send(packet, immediate);
+    Bytes checked{packet.begin(), packet.end()};
+    CROSSLINK_PROPAGATE(proto::diagnostics::prepare(checked, mDiagnosticId, "send"));
+    proto::diagnostics::remember(checked, mDiagnosticId, "send");
+    return mSession->send(checked, immediate);
 }
 
 void NetherNetConnection::setCompression(Compression algorithm, std::int32_t threshold) {

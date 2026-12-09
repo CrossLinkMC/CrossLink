@@ -64,8 +64,10 @@ Copy-Item config/crosslink.example.json config/crosslink.json
 
 - `servers`：填写真实的后端 ID、地址和 **TCP 信令端口**；`entryServer` / `lobby` 指向大厅 ID。
 - `control.token`：改为至少 32 字符的随机令牌，所有 LinkBackend 使用同一个值。
-- `network.listenPort`：客户端连接的网关 TCP 信令端口，默认 19132。
-- `nethernet.icePortBegin/icePortEnd`：网关 ICE 使用的 UDP 端口范围，防火墙也要放行。
+- `network.listenHost`：默认 `::`，使用 IPv4/IPv6 双栈；已有配置中的 `0.0.0.0` 仅监听 IPv4，需要 IPv6 时请改为 `::`。也可绑定单个 IPv4 或 IPv6 本机地址。
+- `network.listenPort`：客户端连接的网关 TCP 信令端口，默认 19132。IPv6 地址与端口合写时使用 `[IPv6地址]:19132`，客户端若有单独端口栏则分开填写。
+- `nethernet.icePortBegin/icePortEnd`：网关 ICE 使用的 UDP 端口范围，IPv4 和 IPv6 防火墙均需放行；`iceBindAddress` 保持空值以允许两种地址族，指定 IPv4 地址会限制 IPv6 候选。
+- `servers` 仅配置后端游戏地址，agent 主动连接 `control` 并按 `serverId` 匹配，不需要额外 agent 地址。
 - `pluginDir`：默认 `plugins`。首次运行会生成插件配置。
 
 为每个 BDS 设置：
@@ -138,6 +140,31 @@ xmake -y
 产物位于各仓库的 `build/windows/x64/release/`；网关另复制到 `bin/`，传送插件自动安装到网关 `plugins/`，LinkBackend 打包到 `bin/LinkBackend/`。首次构建由 xmake 下载依赖。
 
 协议代码已预生成，正常构建不需要 Python 或子模块。修改协议版本必须同时更新编解码，不能仅改版本数字。Release 模式生成的 PDB 是符号文件，不代表 Debug 构建。
+
+网络回归可在 CrossLink 目录执行 `xmake f --build_tests=y -y`、`xmake -y crosslink_tests`、`xmake run crosslink_tests`，覆盖真实 IPv4/IPv6 信令连接、IPv6-only ICE 数据通道和配置序列化；回环测试不代表公网 IPv6、防火墙或真实客户端已经验证。
+
+删除未使用的 agent 地址字段后，当前插件 API 版本为 2；升级时必须将核心与重新编译的插件一起替换，旧版插件会被拒绝加载。
+
+## 异常包诊断与安全修正
+
+诊断在 Debug 和 Release 中始终启用，不受日志级别控制。默认在网关工作目录的 `logs/packet-dumps/` 写入异常报告：元信息、SHA-256、原始二进制、修复后二进制（若有），以及有界的同连接近期快照。
+
+- 收发入口检查包头、保留位、溢出和已实现的结构规则；子区块在分配载荷内存前检查长度、条目与高度图边界。批处理解压最大为 16 MiB，单包校验上限为 8 MiB。
+- 唯一自动修正是**有效包头的非最短 VarInt 编码**：只替换等价包头，保留 ID、子客户端和载荷。不能猜测正确 ID、补全丢失字节或伪造加密校验。
+- 无法可靠修复的入站包会转储并关闭该连接，防止关键协议状态卡住；出站无效包拒绝发送。分片发送失败或容量超限时也终止会话，避免继续使用错位的加密流。
+- 并非所有协议载荷都已覆盖；未覆盖载荷仍原样转发，工具会明确标为仅包头已检查。结构有效也不代表游戏语义或状态顺序一定正确。
+- 登录、握手和不透明传输数据默认脱敏；错误包头只保留最多 5 字节，相关报告不承诺完整重放。其他载荷可能包含聊天、坐标等隐私信息，不要直接公开转储。
+- 近期快照最多 10 秒、128 条、16 MiB；写盘队列最多 8 项、64 MiB。磁盘仅保留最近 64 份、合计约 512 MiB 的转储。队列满载时合并事件计数并注明未保留的载荷；磁盘写入失败会报错，不能保证无限异常流量下逐包完整保存。
+
+离线检查不建立网络连接，也不启动服务器：
+
+```powershell
+.\crosslink.exe --replay-packet logs/packet-dumps/某次转储/original.bin
+```
+
+报告会区分“完整结构检查通过”和“只有包头有效”，损坏样例返回非零退出码。它复现的是当前实现的解析/校验问题，不是完整 Minecraft 客户端状态重放。
+
+此模块参考用户提供的 `PacketDebugDump.cpp` 的原始/改写字节、快照和异步导出思路，已移除其 LeviAntiCheat/LeviLamina 专用依赖；没有引入其不可用的子区块解析器。
 
 ## 依赖、代码来源与贡献
 

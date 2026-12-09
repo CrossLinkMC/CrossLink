@@ -17,7 +17,7 @@ using Json = nlohmann::ordered_json;
 
 /// Client-facing listener: the only address players ever connect to.
 struct NetworkConfig {
-    std::string   listenHost{"0.0.0.0"};
+    std::string   listenHost{"::"};
     std::uint16_t listenPort{19132};
     std::uint32_t maxConnections{1024};
     std::string   motd{"CrossLink gateway"};
@@ -68,10 +68,6 @@ struct ServerEntry {
     std::string   id;
     std::string   gameHost{"127.0.0.1"};
     std::uint16_t gamePort{19133};
-    /// Where the agent inside this server is expected to come from. Informational:
-    /// agents dial the gateway, they are matched by the serverId they report.
-    std::string   agentHost{"127.0.0.1"};
-    std::uint16_t agentPort{0};
 };
 
 struct GatewayConfig {

@@ -1,7 +1,7 @@
 {
     "version": 1,
     "network": {
-        "listenHost": "0.0.0.0",
+        "listenHost": "::",
         "listenPort": 19132,
         "maxConnections": 1024,
         "motd": "CrossLink gateway",
@@ -38,16 +38,12 @@
         {
             "id": "lobby",
             "gameHost": "127.0.0.1",
-            "gamePort": 19133,
-            "agentHost": "127.0.0.1",
-            "agentPort": 0
+            "gamePort": 19133
         },
         {
             "id": "survival",
             "gameHost": "127.0.0.1",
-            "gamePort": 19134,
-            "agentHost": "127.0.0.1",
-            "agentPort": 0
+            "gamePort": 19134
         }
     ],
     "pluginDir": "plugins",

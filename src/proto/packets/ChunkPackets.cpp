@@ -40,6 +40,7 @@ bool SubChunkPacket::cacheEnabled() const { return mCacheEnabled; }
 std::size_t SubChunkPacket::entryCount() const { return mEntryCount; }
 
 Result<> SubChunkPacket::decodeImpl() {
+    CROSSLINK_PROPAGATE(diagnostics::validatePayload(PacketId::SubChunk, payload()));
     auto packet = bridge::decode<bp::SubChunkPacket>(payload());
     if (!packet) return std::unexpected(packet.error());
     mDimension = packet->dimension_type;

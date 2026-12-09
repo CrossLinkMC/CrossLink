@@ -9,6 +9,7 @@
 #include "crosslink/api/Types.hpp"
 #include "crosslink/api/net/Transport.hpp"
 #include "crosslink/api/proto/Packet.hpp"
+#include "proto/PacketDiagnostics.hpp"
 
 #include <bedrock/protocol.hpp>
 #include <bedrock/protocol/serializer.hpp>
@@ -50,14 +51,9 @@ static_assert(kProtocolVersion == BEDROCK_PROTOCOL_LATEST,
 /// Bedrock's packet header: one unsigned LEB128 varint holding the id in the low
 /// 10 bits and each sub-client id in 2 bits above it.
 [[nodiscard]] inline Result<PacketHeader> readHeader(ByteSpan bytes) {
-    bp::BinaryReader stream{toStringView(bytes)};
-    const auto raw = stream.readVarInt<std::uint32_t>();
-    if (!raw) return std::unexpected(Error{raw.error().message()});
-    return PacketHeader{
-        .id                = makePacketId(static_cast<std::uint16_t>(*raw & 0x3FF)),
-        .senderSubClientId = static_cast<std::uint8_t>((*raw >> 10) & 3),
-        .targetSubClientId = static_cast<std::uint8_t>((*raw >> 12) & 3),
-    };
+    const auto inspected = diagnostics::inspect(bytes);
+    if (!inspected) return std::unexpected(inspected.error());
+    return inspected->header;
 }
 
 inline void writeHeader(Bytes& out, PacketHeader const& header) {

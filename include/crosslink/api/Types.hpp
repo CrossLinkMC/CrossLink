@@ -96,7 +96,6 @@ struct PlayerIdentity {
 struct ServerInfo {
     ServerId id;
     Endpoint gameEndpoint;
-    Endpoint agentEndpoint;
     bool     isLobby{};
 };
 
